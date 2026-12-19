@@ -1,6 +1,7 @@
 import html
 import os
 import re
+import random
 from datetime import datetime
 import kagglehub
 import pandas as pd
@@ -153,14 +154,69 @@ tab1, tab2, tab3 = st.tabs([
 ])
 
 with tab1:
-    st.caption("Quick Examples:")
-    c1, c2, c3, _ = st.columns([1.2, 1.2, 0.9, 2.7])
-    if c1.button(":material/warning: Spam Example", use_container_width=True):
-        st.session_state.msg = "URGENT! You have won a FREE iPhone. Click here to claim your prize now!"
-    if c2.button(":material/check_circle: Safe Example", use_container_width=True):
-        st.session_state.msg = "Hey, are we still meeting at the library at 4 PM for the project?"
-    if c3.button(":material/cleaning_services: Clear", use_container_width=True):
-        st.session_state.msg = ""
+    SPAM_EXAMPLES = [
+    "URGENT! You have won a FREE iPhone. Click here to claim your prize now!",
+    "Congratulations! You have been selected for a cash prize of $1000. Reply WIN now.",
+    "Limited time offer! Get 80% discount on all luxury watches today. Order now!",
+    "Your mobile number won our weekly lottery jackpot! Text CLAIM to 87121.",
+    "FREE entry into our monthly draw! Send your name and address to win big.",
+    "Exclusive deal just for you! Instant personal loan approved with zero paperwork.",
+    "Hot singles in your area are waiting to chat with you! Visit our site free.",
+    "Earn $500 per day working from home! No experience needed, apply today.",
+    "Your bank account has been temporarily suspended. Click the link to verify immediately.",
+    "Claim your free $250 Amazon gift card by completing this quick 2-minute survey.",
+    "Special promotion: Buy 1 get 2 free on all smartphones! Call now before stock ends.",
+    "Reminder: You have an unclaimed courier package. Pay $2 shipping fee to release it.",
+    "Text STOP to unsubscribe or reply YES to confirm your free ringtone subscription!",
+    "Dear customer, you are eligible for a complimentary holiday voucher worth $500.",
+    "Double your crypto investment in 48 hours! Guaranteed returns, join our VIP group.",
+    "FINAL NOTICE: Your warranty is about to expire. Call 1-800-555-0199 immediately.",
+    "Want to lose 10 kg in 2 weeks? Try this miracle pill with free home delivery!",
+    "Alert: Unrecognized login attempt. Secure your password at this link right now.",
+    "Get pre-approved for a credit card with 0% interest for 12 months. Apply free!",
+    "You have 1 new voicemail from our prize department. Call 09061701461 to claim."
+]
+
+SAFE_EXAMPLES = [
+    "Hey, are we still meeting at the library at 4 PM for the project?",
+    "Can you please send me the Python notes from yesterday's lecture?",
+    "I will be reaching campus in 15 minutes, wait near the canteen.",
+    "Mom asked me to pick up groceries on the way back home tonight.",
+    "Did you submit the AI assignment on Google Classroom yet?",
+    "Let's grab coffee after the lab session finishes at 1 PM.",
+    "Thanks for helping me debug that syntax error earlier today.",
+    "What time does the evening bus leave from the main gate?",
+    "The exam timetable has been updated on the college portal.",
+    "Could you share the slides for Unit 3 before tomorrow morning?",
+    "Don't forget to bring your laptop and charger for the workshop.",
+    "Happy birthday! Wishing you a great year ahead.",
+    "I just finished reviewing the pull request, everything looks good.",
+    "Are you coming to the seminar in the auditorium this Friday?",
+    "Okay, I will call you once I get back to my room.",
+    "Please check the attached document and let me know if any edits are needed.",
+    "Our team discussion is moved from 2 PM to 3:30 PM today.",
+    "Have a safe trip back home, text me when you reach.",
+    "Let me know which restaurant works best for dinner tomorrow.",
+    "I left my notebook on your desk, could you bring it to class tomorrow?"
+]
+
+def pick_verified_example(candidates, target_class, min_conf=0.80):
+    valid = []
+    for text in candidates:
+        vec = vectorizer.transform([text])
+        prob = model.predict_proba(vec)[0][target_class]
+        if prob >= min_conf:
+            valid.append(text)
+    return random.choice(valid) if valid else random.choice(candidates)
+
+st.caption("Quick Examples (Randomly picks a verified ≥80% example):")
+c1, c2, c3, _ = st.columns([1.2, 1.2, 0.9, 2.7])
+if c1.button(":material/warning: Spam Example", use_container_width=True):
+    st.session_state.msg = pick_verified_example(SPAM_EXAMPLES, target_class=1, min_conf=0.80)
+if c2.button(":material/check_circle: Safe Example", use_container_width=True):
+    st.session_state.msg = pick_verified_example(SAFE_EXAMPLES, target_class=0, min_conf=0.80)
+if c3.button(":material/cleaning_services: Clear", use_container_width=True):
+    st.session_state.msg = ""
 
     user_msg = st.text_area(
         "Message input",
