@@ -247,4 +247,4 @@ with tab1:
                         st.markdown(f"✅ **Safe words found:** {', '.join(safe_raw)}")
 
 with tab2:
-    st.subheader("
+    st.subheader("Top Influential Words Learned by the Model")
