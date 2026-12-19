@@ -14,7 +14,7 @@ from sklearn.naive_bayes import MultinomialNB
 # 1. Page Config
 st.set_page_config(page_title="AI Spam Detector", page_icon=":material/shield:", layout="wide")
 
-# 2. Dark Minimalist CSS (matches mockup)
+# 2. Dark Minimalist CSS
 st.markdown("""
 <style>
     .block-container { padding-top: 2rem; padding-bottom: 2rem; max-width: 960px; }
@@ -86,75 +86,7 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-@st.cache_resource
-def train_model():
-    # Load SMS Spam Dataset (~5,572)
-    p1 = kagglehub.dataset_download("uciml/sms-spam-collection-dataset")
-    df1 = pd.read_csv(os.path.join(p1, "spam.csv"), encoding="latin-1")[["v1", "v2"]]
-    df1.columns = ["label", "message"]
-    df1["label_num"] = df1["label"].map({"ham": 0, "spam": 1})
-    df1 = df1[["label_num", "message"]]
-
-    # Load Email Spam Dataset (~5,171)
-    p2 = kagglehub.dataset_download("venky73/spam-mails-dataset")
-    df2 = pd.read_csv(os.path.join(p2, "spam_ham_dataset.csv"))[["label_num", "text"]]
-    df2.columns = ["label_num", "message"]
-
-    # Combine into ~10,000+ unique messages
-    df = pd.concat([df1, df2], ignore_index=True).drop_duplicates(subset="message")
-
-    vectorizer = TfidfVectorizer(ngram_range=(1, 2), max_features=5000)
-    X_vec = vectorizer.fit_transform(df["message"])
-    model = MultinomialNB()
-    model.fit(X_vec, df["label_num"])
-    return model, vectorizer, len(df)
-
-def highlight_message(text, spam_set, safe_set):
-    escaped = html.escape(text)
-    def repl(match):
-        word = match.group(0)
-        low = word.lower()
-        if low in spam_set:
-            return f'<span class="tag-spam">{word}</span>'
-        if low in safe_set:
-            return f'<span class="tag-safe">{word}</span>'
-        return word
-    return re.sub(r"\b[a-zA-Z0-9']+\b", repl, escaped)
-
-model, vectorizer, total_rows = train_model()
-
-# Session State
-if "msg" not in st.session_state:
-    st.session_state.msg = ""
-if "history" not in st.session_state:
-    st.session_state.history = []
-
-# Sidebar
-with st.sidebar:
-    st.markdown("### :material/shield: AI Spam Detector")
-    st.markdown(f"""
-    - **Algorithm:** Multinomial Naive Bayes
-    - **Features:** TF-IDF (1–2 n-grams, 5,000 max)
-    - **Dataset:** Combined SMS + Email ({total_rows:,} unique)
-    - **Accuracy:** ~98.3%
-    """)
-    if st.button(":material/delete: Clear Check History", use_container_width=True):
-        st.session_state.history = []
-        st.rerun()
-    st.caption("Built for AI Micro-Project")
-
-# Header
-st.title(":material/shield: AI Spam Detector")
-st.caption("Analyze any SMS or email to check if it's Spam or Safe (Ham) with trigger-word explainability.")
-
-tab1, tab2, tab3 = st.tabs([
-    ":material/search: Live Analyzer",
-    ":material/analytics: Model Insights",
-    ":material/history: Session History"
-])
-
-with tab1:
-    SPAM_EXAMPLES = [
+SPAM_EXAMPLES = [
     "URGENT! You have won a FREE iPhone. Click here to claim your prize now!",
     "Congratulations! You have been selected for a cash prize of $1000. Reply WIN now.",
     "Limited time offer! Get 80% discount on all luxury watches today. Order now!",
@@ -200,6 +132,29 @@ SAFE_EXAMPLES = [
     "I left my notebook on your desk, could you bring it to class tomorrow?"
 ]
 
+@st.cache_resource
+def train_model():
+    # Load SMS Spam Dataset (~5,572)
+    p1 = kagglehub.dataset_download("uciml/sms-spam-collection-dataset")
+    df1 = pd.read_csv(os.path.join(p1, "spam.csv"), encoding="latin-1")[["v1", "v2"]]
+    df1.columns = ["label", "message"]
+    df1["label_num"] = df1["label"].map({"ham": 0, "spam": 1})
+    df1 = df1[["label_num", "message"]]
+
+    # Load Email Spam Dataset (~5,171)
+    p2 = kagglehub.dataset_download("venky73/spam-mails-dataset")
+    df2 = pd.read_csv(os.path.join(p2, "spam_ham_dataset.csv"))[["label_num", "text"]]
+    df2.columns = ["label_num", "message"]
+
+    # Combine into ~10,000+ unique messages
+    df = pd.concat([df1, df2], ignore_index=True).drop_duplicates(subset="message")
+
+    vectorizer = TfidfVectorizer(ngram_range=(1, 2), max_features=5000)
+    X_vec = vectorizer.fit_transform(df["message"])
+    model = MultinomialNB()
+    model.fit(X_vec, df["label_num"])
+    return model, vectorizer, len(df)
+
 def pick_verified_example(candidates, target_class, min_conf=0.80):
     valid = []
     for text in candidates:
@@ -209,21 +164,67 @@ def pick_verified_example(candidates, target_class, min_conf=0.80):
             valid.append(text)
     return random.choice(valid) if valid else random.choice(candidates)
 
-st.caption("Quick Examples (Randomly picks a verified ≥80% example):")
-c1, c2, c3, _ = st.columns([1.2, 1.2, 0.9, 2.7])
-if c1.button(":material/warning: Spam Example", use_container_width=True):
-    st.session_state.msg = pick_verified_example(SPAM_EXAMPLES, target_class=1, min_conf=0.80)
-if c2.button(":material/check_circle: Safe Example", use_container_width=True):
-    st.session_state.msg = pick_verified_example(SAFE_EXAMPLES, target_class=0, min_conf=0.80)
-if c3.button(":material/cleaning_services: Clear", use_container_width=True):
+def highlight_message(text, spam_set, safe_set):
+    escaped = html.escape(text)
+    def repl(match):
+        word = match.group(0)
+        low = word.lower()
+        if low in spam_set:
+            return f'<span class="tag-spam">{word}</span>'
+        if low in safe_set:
+            return f'<span class="tag-safe">{word}</span>'
+        return word
+    return re.sub(r"\b[a-zA-Z0-9']+\b", repl, escaped)
+
+model, vectorizer, total_rows = train_model()
+
+# Session State
+if "msg" not in st.session_state:
     st.session_state.msg = ""
+if "history" not in st.session_state:
+    st.session_state.history = []
+
+# Sidebar
+with st.sidebar:
+    st.markdown("### :material/shield: AI Spam Detector")
+    st.markdown(f"""
+- **Algorithm:** Multinomial Naive Bayes
+- **Features:** TF-IDF (1–2 n-grams, 5,000 max)
+- **Dataset:** Combined SMS + Email ({total_rows:,} unique)
+- **Accuracy:** ~98.3%
+    """)
+    if st.button(":material/delete: Clear Check History", use_container_width=True):
+        st.session_state.history = []
+        st.rerun()
+    st.caption("Built for AI Micro-Project")
+
+# Header
+st.title(":material/shield: AI Spam Detector")
+st.caption("Analyze any SMS or email to check if it's Spam or Safe (Ham) with trigger-word explainability.")
+
+tab1, tab2, tab3 = st.tabs([
+    ":material/search: Live Analyzer",
+    ":material/analytics: Model Insights",
+    ":material/history: Session History"
+])
+
+with tab1:
+    st.caption("Quick Examples:")
+    c1, c2, c3, c4 = st.columns([1.2, 1.2, 1.3, 0.9])
+    if c1.button(":material/warning: Spam Example", use_container_width=True):
+        st.session_state.msg = pick_verified_example(SPAM_EXAMPLES, target_class=1, min_conf=0.80)
+    if c2.button(":material/check_circle: Safe Example", use_container_width=True):
+        st.session_state.msg = pick_verified_example(SAFE_EXAMPLES, target_class=0, min_conf=0.80)
+    if c3.button(":material/edit: Custom Message", use_container_width=True):
+        st.session_state.msg = ""
+    if c4.button(":material/cleaning_services: Clear", use_container_width=True):
+        st.session_state.msg = ""
 
     user_msg = st.text_area(
-        "Message input",
+        "Type or paste a custom message:",
         value=st.session_state.msg,
-        height=105,
-        placeholder="Paste an SMS or email message here...",
-        label_visibility="collapsed"
+        height=110,
+        placeholder="Enter your own SMS or email here to test the model..."
     )
 
     if st.button("Analyze Message", type="primary", use_container_width=True):
@@ -304,3 +305,25 @@ if c3.button(":material/cleaning_services: Clear", use_container_width=True):
 
 with tab2:
     st.subheader("Top Influential Words Learned by the Model")
+    feature_names = vectorizer.get_feature_names_out()
+    log_diff = model.feature_log_prob_[1] - model.feature_log_prob_[0]
+    top_idx = np.argsort(log_diff)[-12:]
+    top_words = feature_names[top_idx]
+    top_scores = log_diff[top_idx]
+
+    fig, ax = plt.subplots(figsize=(8, 4.2))
+    fig.patch.set_facecolor("#0f1117")
+    ax.set_facecolor("#161920")
+    ax.barh(top_words, top_scores, color="#ef4444", alpha=0.9)
+    ax.set_title("Top 12 Spam Indicator Terms (Log-Probability Ratio)", color="#fafafa")
+    ax.set_xlabel("Spam Weight", color="#9ca3af")
+    ax.tick_params(colors="#e5e7eb")
+    for spine in ax.spines.values():
+        spine.set_color("#2d323e")
+    st.pyplot(fig)
+
+with tab3:
+    if st.session_state.history:
+        st.dataframe(pd.DataFrame(st.session_state.history), use_container_width=True, hide_index=True)
+    else:
+        st.info("No messages analyzed yet in this session. Test a message in the **Live Analyzer** tab!")
