@@ -1,22 +1,48 @@
-import html
-import os
-import re
-import random
-from datetime import datetime
-import kagglehub
-import pandas as pd
-import numpy as np
-import matplotlib.pyplot as plt
-import streamlit as st
-from sklearn.feature_extraction.text import TfidfVectorizer
-from sklearn.naive_bayes import MultinomialNB
+# ==============================================================================
+# AI SPAM DETECTOR - Streamlit Web App
+# Tech Stack: Python, Streamlit (UI), Pandas (data), Scikit-learn (ML), Matplotlib (charts)
+# ==============================================================================
 
-# 1. Page Config
-st.set_page_config(page_title="AI Spam Detector", page_icon=":material/shield:", layout="wide")
+# --- STANDARD PYTHON LIBRARIES ---
+import html                      # Escapes special HTML characters (<, >, &) to prevent breaking the webpage
+import os                        # Helps build file paths that work on Windows, Mac, and Linux
+import re                        # Regular Expressions: used to find and replace individual words in text
+import random                    # Lets us randomly pick sample messages from our lists
+from datetime import datetime    # Gets the current time (HH:MM:SS) for the Session History table
 
-# 2. Amber Defense CSS (with subtle glowing geometric mesh background)
+# --- THIRD-PARTY LIBRARIES (Installed via requirements.txt) ---
+import kagglehub                 # Downloads public datasets directly from Kaggle automatically
+import pandas as pd              # Handles tabular data (like Excel spreadsheets) using DataFrames
+import numpy as np               # Fast numerical operations (used here to sort word importance scores)
+import matplotlib.pyplot as plt  # Creates the horizontal bar chart in the "Model Insights" tab
+import streamlit as st           # Turns this Python script into an interactive web app
+
+# --- MACHINE LEARNING TOOLS (from Scikit-learn) ---
+from sklearn.feature_extraction.text import TfidfVectorizer  # Converts text into numbers the AI can understand
+from sklearn.naive_bayes import MultinomialNB                # The classification algorithm (Naive Bayes)
+
+
+# ==============================================================================
+# 1. PAGE CONFIGURATION
+# Must be the very first Streamlit command in the script.
+# Sets the browser tab title, tab icon, and uses full-width layout.
+# ==============================================================================
+st.set_page_config(
+    page_title="AI Spam Detector",
+    page_icon=":material/shield:",
+    layout="wide"
+)
+
+
+# ==============================================================================
+# 2. CUSTOM CSS STYLING ("Amber Defense" Theme)
+# Streamlit normally gives basic default styles. Here we inject CSS inside
+# <style>...</style> tags using st.markdown(..., unsafe_allow_html=True)
+# to create the dark grid background, glowing cards, probability bar, and tags.
+# ==============================================================================
 st.markdown("""
 <style>
+    /* Main app background: dark obsidian with subtle amber radial glows & grid lines */
     .stApp {
         background-color: #0D0B07;
         background-image:
@@ -26,7 +52,15 @@ st.markdown("""
             linear-gradient(90deg, rgba(245, 158, 11, 0.03) 1px, transparent 1px);
         background-size: 100% 100%, 100% 100%, 48px 48px, 48px 48px;
     }
-    .block-container { padding-top: 2rem; padding-bottom: 2rem; max-width: 960px; }
+
+    /* Limits the max width of the content so it stays centered and readable */
+    .block-container {
+        padding-top: 2rem;
+        padding-bottom: 2rem;
+        max-width: 960px;
+    }
+
+    /* Base style for the top result banner ("SPAM DETECTED" or "SAFE MESSAGE") */
     .verdict-banner {
         border-radius: 10px;
         padding: 12px 16px;
@@ -34,17 +68,23 @@ st.markdown("""
         font-size: 0.95rem;
         margin-bottom: 14px;
     }
+
+    /* Amber glow styling when the message is classified as SPAM */
     .verdict-spam {
         background-color: rgba(245, 158, 11, 0.12);
         border: 1px solid rgba(245, 158, 11, 0.45);
         color: #FBBF24;
         box-shadow: 0 0 14px rgba(245, 158, 11, 0.12);
     }
+
+    /* Green styling when the message is classified as SAFE (HAM) */
     .verdict-safe {
         background-color: rgba(34, 197, 94, 0.12);
         border: 1px solid rgba(34, 197, 94, 0.35);
         color: #4ade80;
     }
+
+    /* Rounded metric cards for Verdict, Spam %, and Safe % */
     .metric-card {
         background-color: rgba(20, 17, 12, 0.92);
         border: 1px solid rgba(245, 158, 11, 0.32);
@@ -52,12 +92,17 @@ st.markdown("""
         padding: 16px 20px;
         box-shadow: 0 0 20px rgba(245, 158, 11, 0.08);
     }
+
+    /* Overrides card border color to green if the message is SAFE */
     .metric-card-safe {
         border: 1px solid rgba(34, 197, 94, 0.28);
         box-shadow: 0 0 18px rgba(34, 197, 94, 0.08);
     }
+
     .metric-label { font-size: 0.8rem; color: #a8a29e; margin-bottom: 6px; }
     .metric-value { font-size: 1.75rem; font-weight: 700; margin: 0; color: #FAFAFA; }
+
+    /* Background track of the horizontal probability bar */
     .prob-bar-bg {
         width: 100%;
         height: 10px;
@@ -66,12 +111,16 @@ st.markdown("""
         overflow: hidden;
         margin: 16px 0 6px;
     }
+
+    /* Filled portion of the bar (width is set dynamically using Python) */
     .prob-bar-fill {
         height: 100%;
         background: linear-gradient(90deg, #D97706, #F59E0B, #FBBF24);
         border-radius: 999px;
         box-shadow: 0 0 10px rgba(245, 158, 11, 0.45);
     }
+
+    /* Container box that displays the user's message with highlighted trigger words */
     .highlighted-box {
         background-color: rgba(20, 17, 12, 0.92);
         border: 1px solid rgba(245, 158, 11, 0.18);
@@ -80,6 +129,8 @@ st.markdown("""
         line-height: 1.8;
         font-size: 0.96rem;
     }
+
+    /* Highlight badge for words that pushed the AI toward SPAM */
     .tag-spam {
         background-color: rgba(245, 158, 11, 0.22);
         color: #FBBF24;
@@ -88,6 +139,8 @@ st.markdown("""
         border-radius: 5px;
         font-weight: 600;
     }
+
+    /* Highlight badge for words that pushed the AI toward SAFE */
     .tag-safe {
         background-color: rgba(34, 197, 94, 0.20);
         color: #4ade80;
@@ -99,6 +152,11 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
+
+# ==============================================================================
+# 3. SAMPLE MESSAGES FOR QUICK TESTING
+# Stored as Python lists so users can click a button to auto-fill realistic text.
+# ==============================================================================
 SPAM_EXAMPLES = [
     "URGENT! You have won a FREE iPhone. Click here to claim your prize now!",
     "Congratulations! You have been selected for a cash prize of $1000. Reply WIN now.",
@@ -145,59 +203,104 @@ SAFE_EXAMPLES = [
     "I left my notebook on your desk, could you bring it to class tomorrow?"
 ]
 
+
+# ==============================================================================
+# 4. MACHINE LEARNING TRAINING FUNCTION
+# @st.cache_resource tells Streamlit: "Run this ONCE and save the trained model
+# in memory." Without it, the app would re-download data and re-train on every click!
+# ==============================================================================
 @st.cache_resource
 def train_model():
-    # Load SMS Spam Dataset (~5,572)
+    # --- Step A: Load SMS Spam Dataset (~5,572 messages) ---
     p1 = kagglehub.dataset_download("uciml/sms-spam-collection-dataset")
+    # Keep only the label ('v1') and message ('v2') columns; latin-1 handles special symbols
     df1 = pd.read_csv(os.path.join(p1, "spam.csv"), encoding="latin-1")[["v1", "v2"]]
     df1.columns = ["label", "message"]
+    # Computers need numbers, not text labels: convert 'ham' -> 0 and 'spam' -> 1
     df1["label_num"] = df1["label"].map({"ham": 0, "spam": 1})
     df1 = df1[["label_num", "message"]]
 
-    # Load Email Spam Dataset (~5,171)
+    # --- Step B: Load Email Spam Dataset (~5,171 emails) ---
     p2 = kagglehub.dataset_download("venky73/spam-mails-dataset")
     df2 = pd.read_csv(os.path.join(p2, "spam_ham_dataset.csv"))[["label_num", "text"]]
-    df2.columns = ["label_num", "message"]
+    df2.columns = ["label_num", "message"]  # Match column names so both tables can be stacked
 
-    # Combine into ~10,000+ unique messages
+    # --- Step C: Combine both datasets and remove duplicate messages ---
     df = pd.concat([df1, df2], ignore_index=True).drop_duplicates(subset="message")
 
+    # --- Step D: Feature Extraction (Text -> Numbers) using TF-IDF ---
+    # TF-IDF gives higher scores to important words and lower scores to common words like "the".
+    # ngram_range=(1, 2) looks at both single words ("free") and 2-word pairs ("free prize").
+    # max_features=5000 keeps only the top 5,000 most informative terms.
     vectorizer = TfidfVectorizer(ngram_range=(1, 2), max_features=5000)
-    X_vec = vectorizer.fit_transform(df["message"])
+    X_vec = vectorizer.fit_transform(df["message"])  # Matrix of TF-IDF numbers
+
+    # --- Step E: Train the Multinomial Naive Bayes Classifier ---
+    # Naive Bayes calculates the probability of a message being Spam vs. Safe based on word frequencies.
     model = MultinomialNB()
-    model.fit(X_vec, df["label_num"])
+    model.fit(X_vec, df["label_num"])  # Learns patterns from (word scores, label)
+
     return model, vectorizer, len(df)
 
+
+# ==============================================================================
+# 5. HELPER FUNCTIONS
+# ==============================================================================
+
 def pick_verified_example(candidates, target_class, min_conf=0.80):
+    """
+    Loops through a list of sample messages and filters for ones that our
+    trained model predicts as `target_class` (0=Safe, 1=Spam) with at least
+    80% confidence (0.80), then returns one at random.
+    """
     valid = []
     for text in candidates:
-        vec = vectorizer.transform([text])
-        prob = model.predict_proba(vec)[0][target_class]
+        vec = vectorizer.transform([text])                # Convert sample text to TF-IDF numbers
+        prob = model.predict_proba(vec)[0][target_class]  # Probability for the target class
         if prob >= min_conf:
             valid.append(text)
+    # Return a random verified message (or fallback to any message if none passed)
     return random.choice(valid) if valid else random.choice(candidates)
 
+
 def highlight_message(text, spam_set, safe_set):
-    escaped = html.escape(text)
+    """
+    Wraps spam-trigger words in amber HTML <span> tags and safe words in green
+    HTML <span> tags so they stand out visually inside the message.
+    """
+    escaped = html.escape(text)  # Make user text safe to embed inside HTML
+
     def repl(match):
-        word = match.group(0)
-        low = word.lower()
+        word = match.group(0)    # The exact word found in the text (keeps original capitalization)
+        low = word.lower()       # Lowercase version to match our TF-IDF vocabulary
         if low in spam_set:
             return f'<span class="tag-spam">{word}</span>'
         if low in safe_set:
             return f'<span class="tag-safe">{word}</span>'
         return word
+
+    # Regex \b[a-zA-Z0-9']+\b matches every individual word while leaving spaces/punctuation alone
     return re.sub(r"\b[a-zA-Z0-9']+\b", repl, escaped)
 
+
+# Run (or load from cache) our trained model right when the app starts
 model, vectorizer, total_rows = train_model()
 
-# Session State
-if "msg" not in st.session_state:
-    st.session_state.msg = ""
-if "history" not in st.session_state:
-    st.session_state.history = []
 
-# Sidebar
+# ==============================================================================
+# 6. SESSION STATE
+# Streamlit re-runs the entire script from top to bottom on every button click.
+# `st.session_state` acts like short-term memory so values aren't reset to blank.
+# ==============================================================================
+if "msg" not in st.session_state:
+    st.session_state.msg = ""       # Stores the text currently inside the input box
+if "history" not in st.session_state:
+    st.session_state.history = []   # Stores a list of dictionaries (past checks)
+
+
+# ==============================================================================
+# 7. SIDEBAR (Left Panel)
+# ==============================================================================
 with st.sidebar:
     st.markdown("### :material/shield: AI Spam Detector")
     st.markdown(f"""
@@ -207,10 +310,174 @@ with st.sidebar:
 - **Accuracy:** ~98.3%
     """)
     if st.button(":material/delete: Clear Check History", use_container_width=True):
-        st.session_state.history = []
-        st.rerun()
+        st.session_state.history = []  # Empty the history list
+        st.rerun()                     # Refresh the UI immediately
     st.caption("Built for AI Micro-Project")
 
-# Header
+
+# ==============================================================================
+# 8. MAIN HEADER & NAVIGATION TABS
+# ==============================================================================
 st.title(":material/shield: AI Spam Detector")
-st.caption
+st.caption("Analyze any SMS or email to check if it's Spam or Safe (Ham) with trigger-word explainability.")
+
+# Split the interface into 3 clean tabs so the screen isn't cluttered
+tab1, tab2, tab3 = st.tabs([
+    ":material/search: Live Analyzer",
+    ":material/analytics: Model Insights",
+    ":material/history: Session History"
+])
+
+
+# ==============================================================================
+# TAB 1: LIVE ANALYZER (Input, Prediction, Probability Bar, Word Highlighting)
+# ==============================================================================
+with tab1:
+    st.caption("Quick Examples:")
+    # Create 4 side-by-side columns with custom relative widths
+    c1, c2, c3, c4 = st.columns([1.2, 1.2, 1.3, 0.9])
+
+    if c1.button(":material/warning: Spam Example", use_container_width=True):
+        st.session_state.msg = pick_verified_example(SPAM_EXAMPLES, target_class=1, min_conf=0.80)
+    if c2.button(":material/check_circle: Safe Example", use_container_width=True):
+        st.session_state.msg = pick_verified_example(SAFE_EXAMPLES, target_class=0, min_conf=0.80)
+    if c3.button(":material/edit: Custom Message", use_container_width=True):
+        st.session_state.msg = ""
+    if c4.button(":material/cleaning_services: Clear", use_container_width=True):
+        st.session_state.msg = ""
+
+    # Multi-line text box pre-filled with whatever is in st.session_state.msg
+    user_msg = st.text_area(
+        "Type or paste a custom message:",
+        value=st.session_state.msg,
+        height=110,
+        placeholder="Enter your own SMS or email here to test the model..."
+    )
+
+    # Primary action button to run the ML prediction
+    if st.button("Analyze Message", type="primary", use_container_width=True):
+        if not user_msg.strip():  # Check if the box is empty or only spaces
+            st.warning("Please enter a message first.")
+        else:
+            # 1. Transform user's text into TF-IDF numbers (NEVER call fit_transform here!)
+            msg_vec = vectorizer.transform([user_msg])
+
+            # 2. Predict the class (0 = Safe, 1 = Spam)
+            prediction = model.predict(msg_vec)[0]
+
+            # 3. Get exact probabilities [P(Safe), P(Spam)] and convert to percentages
+            probs = model.predict_proba(msg_vec)[0]
+            ham_prob, spam_prob = probs[0] * 100, probs[1] * 100
+            is_spam = prediction == 1
+
+            # 4. Log this check at index 0 so the newest check appears at the top of the table
+            st.session_state.history.insert(0, {
+                "Time": datetime.now().strftime("%H:%M:%S"),
+                "Verdict": "SPAM" if is_spam else "SAFE",
+                "Spam %": f"{spam_prob:.1f}%",
+                "Message": user_msg[:65] + ("..." if len(user_msg) > 65 else "")
+            })
+
+            st.write("")  # Small vertical spacer
+
+            # --- Verdict Banner ---
+            if is_spam:
+                st.markdown('<div class="verdict-banner verdict-spam">🚨 SPAM DETECTED</div>', unsafe_allow_html=True)
+            else:
+                st.markdown('<div class="verdict-banner verdict-safe">✅ SAFE MESSAGE (HAM)</div>', unsafe_allow_html=True)
+
+            # --- 3 Metric Cards ---
+            card_cls = "metric-card" if is_spam else "metric-card metric-card-safe"
+            v_color = "#FBBF24" if is_spam else "#4ade80"
+            v_text = "🚨 SPAM" if is_spam else "✅ SAFE"
+
+            m1, m2, m3 = st.columns(3)
+            m1.markdown(
+                f'<div class="{card_cls}"><div class="metric-label">Verdict</div>'
+                f'<div class="metric-value" style="color:{v_color};">{v_text}</div></div>',
+                unsafe_allow_html=True
+            )
+            m2.markdown(
+                f'<div class="{card_cls}"><div class="metric-label">Spam Probability</div>'
+                f'<div class="metric-value" style="color:{v_color};">{spam_prob:.1f}%</div></div>',
+                unsafe_allow_html=True
+            )
+            m3.markdown(
+                f'<div class="{card_cls}"><div class="metric-label">Safe Probability</div>'
+                f'<div class="metric-value">{ham_prob:.1f}%</div></div>',
+                unsafe_allow_html=True
+            )
+
+            # --- Custom Gradient Probability Bar ---
+            st.markdown(f"""
+                <div class="prob-bar-bg">
+                    <div class="prob-bar-fill" style="width: {spam_prob:.1f}%;"></div>
+                </div>
+                <div style="display:flex; justify-content:space-between; font-size:0.78rem; color:#a8a29e; margin-bottom:14px;">
+                    <span>Safe ({ham_prob:.1f}%)</span>
+                    <span>Spam ({spam_prob:.1f}%)</span>
+                </div>
+            """, unsafe_allow_html=True)
+
+            # --- Explainability: Which words caused this decision? ---
+            # Get the list of all 5,000 vocabulary words learned during training
+            feature_names = vectorizer.get_feature_names_out()
+            # Subtract log P(word|Safe) from log P(word|Spam):
+            #   Positive score (+) => word appears more often in SPAM
+            #   Negative score (-) => word appears more often in SAFE messages
+            log_diff = model.feature_log_prob_[1] - model.feature_log_prob_[0]
+            # Collect scores only for words that actually appear in this user's message
+            word_scores = {feature_names[idx]: log_diff[idx] for idx in msg_vec.indices}
+
+            if word_scores:
+                with st.expander(":material/search: See why the AI made this decision", expanded=True):
+                    # Sort words from most spammy (highest +) to most safe (lowest -)
+                    sorted_words = sorted(word_scores.items(), key=lambda x: x[1], reverse=True)
+                    spam_raw = [w for w, s in sorted_words[:6] if s > 0]
+                    safe_raw = [w for w, s in sorted_words[-6:] if s < 0]
+
+                    highlighted = highlight_message(user_msg, set(spam_raw), set(safe_raw))
+                    st.markdown(f'<div class="highlighted-box">{highlighted}</div>', unsafe_allow_html=True)
+                    st.write("")
+                    if spam_raw:
+                        st.markdown(f"🚨 **Spam triggers found:** {', '.join(spam_raw)}")
+                    if safe_raw:
+                        st.markdown(f"✅ **Safe words found:** {', '.join(safe_raw)}")
+
+
+# ==============================================================================
+# TAB 2: MODEL INSIGHTS (Bar chart of top 12 spam indicator words)
+# ==============================================================================
+with tab2:
+    st.subheader("Top Influential Words Learned by the Model")
+    feature_names = vectorizer.get_feature_names_out()
+    log_diff = model.feature_log_prob_[1] - model.feature_log_prob_[0]
+
+    # np.argsort sorts indices from smallest to largest; [-12:] grabs the top 12 spammiest terms
+    top_idx = np.argsort(log_diff)[-12:]
+    top_words = feature_names[top_idx]
+    top_scores = log_diff[top_idx]
+
+    # Build a dark-themed Matplotlib horizontal bar chart matching Amber Defense
+    fig, ax = plt.subplots(figsize=(8, 4.2))
+    fig.patch.set_facecolor("#0D0B07")        # Outer canvas background
+    ax.set_facecolor("#14110C")               # Inner plot background
+    ax.barh(top_words, top_scores, color="#F59E0B", alpha=0.92)
+    ax.set_title("Top 12 Spam Indicator Terms (Log-Probability Ratio)", color="#FAFAFA")
+    ax.set_xlabel("Spam Weight", color="#a8a29e")
+    ax.tick_params(colors="#e7e5e4")
+    for spine in ax.spines.values():          # Color the chart border lines
+        spine.set_color("#3d3119")
+
+    st.pyplot(fig)
+
+
+# ==============================================================================
+# TAB 3: SESSION HISTORY (Table of messages checked in the current browser tab)
+# ==============================================================================
+with tab3:
+    if st.session_state.history:
+        # Convert our list of dictionaries into a Pandas DataFrame to display as a clean table
+        st.dataframe(pd.DataFrame(st.session_state.history), use_container_width=True, hide_index=True)
+    else:
+        st.info("No messages analyzed yet in this session. Test a message in the **Live Analyzer** tab!")
