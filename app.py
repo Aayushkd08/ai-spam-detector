@@ -1,6 +1,7 @@
 # ==============================================================================
 # AI SPAM DETECTOR - Streamlit Web App
 # Tech Stack: Python, Streamlit (UI), Pandas (data), Scikit-learn (ML), Matplotlib (charts)
+# Theme: Amber Defense (with inline SVG neural-network mesh background)
 # ==============================================================================
 
 # --- STANDARD PYTHON LIBRARIES ---
@@ -36,21 +37,21 @@ st.set_page_config(
 
 # ==============================================================================
 # 2. CUSTOM CSS STYLING ("Amber Defense" Theme)
-# Streamlit normally gives basic default styles. Here we inject CSS inside
-# <style>...</style> tags using st.markdown(..., unsafe_allow_html=True)
-# to create the dark grid background, glowing cards, probability bar, and tags.
+# Injects CSS inside <style>...</style> tags using st.markdown(..., unsafe_allow_html=True).
+# Uses an inline SVG data URI to draw the glowing amber neural-network mesh
+# in the background without needing any external image files or URLs.
 # ==============================================================================
 st.markdown("""
 <style>
-    /* Main app background: dark obsidian with subtle amber radial glows & grid lines */
+    /* Main app background with real Amber Defense SVG neural-network mesh */
     .stApp {
         background-color: #0D0B07;
         background-image:
-            radial-gradient(circle at 82% 24%, rgba(245, 158, 11, 0.14) 0%, transparent 45%),
-            radial-gradient(circle at 18% 85%, rgba(217, 119, 6, 0.08) 0%, transparent 40%),
-            linear-gradient(rgba(245, 158, 11, 0.03) 1px, transparent 1px),
-            linear-gradient(90deg, rgba(245, 158, 11, 0.03) 1px, transparent 1px);
-        background-size: 100% 100%, 100% 100%, 48px 48px, 48px 48px;
+            radial-gradient(circle at 80% 25%, rgba(245, 158, 11, 0.20) 0%, transparent 48%),
+            radial-gradient(circle at 18% 82%, rgba(217, 119, 6, 0.12) 0%, transparent 42%),
+            url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='600' height='600' viewBox='0 0 600 600'%3E%3Cg stroke='%23F59E0B' stroke-opacity='0.22' stroke-width='1'%3E%3Cline x1='80' y1='60' x2='210' y2='140'/%3E%3Cline x1='210' y1='140' x2='360' y2='80'/%3E%3Cline x1='360' y1='80' x2='520' y2='170'/%3E%3Cline x1='210' y1='140' x2='170' y2='290'/%3E%3Cline x1='170' y1='290' x2='340' y2='260'/%3E%3Cline x1='340' y1='260' x2='360' y2='80'/%3E%3Cline x1='340' y1='260' x2='520' y2='170'/%3E%3Cline x1='340' y1='260' x2='470' y2='390'/%3E%3Cline x1='170' y1='290' x2='70' y2='430'/%3E%3Cline x1='70' y1='430' x2='260' y2='470'/%3E%3Cline x1='260' y1='470' x2='340' y2='260'/%3E%3Cline x1='260' y1='470' x2='470' y2='390'/%3E%3Cline x1='470' y1='390' x2='560' y2='520'/%3E%3Cline x1='260' y1='470' x2='360' y2='570'/%3E%3C/g%3E%3Cg fill='%23FBBF24' fill-opacity='0.55'%3E%3Ccircle cx='80' cy='60' r='3'/%3E%3Ccircle cx='210' cy='140' r='4.5'/%3E%3Ccircle cx='360' cy='80' r='3.5'/%3E%3Ccircle cx='520' cy='170' r='4'/%3E%3Ccircle cx='170' cy='290' r='3'/%3E%3Ccircle cx='340' cy='260' r='5'/%3E%3Ccircle cx='470' cy='390' r='3.5'/%3E%3Ccircle cx='70' cy='430' r='3'/%3E%3Ccircle cx='260' cy='470' r='4'/%3E%3Ccircle cx='560' cy='520' r='3'/%3E%3Ccircle cx='360' cy='570' r='3'/%3E%3C/g%3E%3C/svg%3E");
+        background-size: 100% 100%, 100% 100%, 600px 600px;
+        background-attachment: fixed;
     }
 
     /* Limits the max width of the content so it stays centered and readable */
@@ -58,6 +59,41 @@ st.markdown("""
         padding-top: 2rem;
         padding-bottom: 2rem;
         max-width: 960px;
+    }
+
+    /* Warm amber-glow borders on Quick Example buttons */
+    div.stButton > button {
+        background-color: rgba(20, 17, 12, 0.85) !important;
+        border: 1px solid rgba(245, 158, 11, 0.28) !important;
+        border-radius: 10px !important;
+        color: #FAFAFA !important;
+        transition: all 0.2s ease !important;
+    }
+    div.stButton > button:hover {
+        border-color: #F59E0B !important;
+        box-shadow: 0 0 14px rgba(245, 158, 11, 0.25) !important;
+    }
+
+    /* Primary action button ("Analyze Message") styled as a glowing amber gradient */
+    div.stButton > button[kind="primary"] {
+        background: linear-gradient(90deg, #D97706, #F59E0B) !important;
+        border: none !important;
+        color: #0D0B07 !important;
+        font-weight: 700 !important;
+        box-shadow: 0 0 20px rgba(245, 158, 11, 0.35) !important;
+    }
+
+    /* Text input area styled to match dark obsidian surface */
+    textarea {
+        background-color: rgba(20, 17, 12, 0.88) !important;
+        border: 1px solid rgba(245, 158, 11, 0.25) !important;
+        border-radius: 10px !important;
+    }
+
+    /* Sidebar dark charcoal background with subtle amber border */
+    section[data-testid="stSidebar"] {
+        background-color: rgba(16, 13, 9, 0.96) !important;
+        border-right: 1px solid rgba(245, 158, 11, 0.16) !important;
     }
 
     /* Base style for the top result banner ("SPAM DETECTED" or "SAFE MESSAGE") */
@@ -74,7 +110,7 @@ st.markdown("""
         background-color: rgba(245, 158, 11, 0.12);
         border: 1px solid rgba(245, 158, 11, 0.45);
         color: #FBBF24;
-        box-shadow: 0 0 14px rgba(245, 158, 11, 0.12);
+        box-shadow: 0 0 16px rgba(245, 158, 11, 0.15);
     }
 
     /* Green styling when the message is classified as SAFE (HAM) */
@@ -87,16 +123,16 @@ st.markdown("""
     /* Rounded metric cards for Verdict, Spam %, and Safe % */
     .metric-card {
         background-color: rgba(20, 17, 12, 0.92);
-        border: 1px solid rgba(245, 158, 11, 0.32);
+        border: 1px solid rgba(245, 158, 11, 0.35);
         border-radius: 12px;
         padding: 16px 20px;
-        box-shadow: 0 0 20px rgba(245, 158, 11, 0.08);
+        box-shadow: 0 0 22px rgba(245, 158, 11, 0.12);
     }
 
     /* Overrides card border color to green if the message is SAFE */
     .metric-card-safe {
-        border: 1px solid rgba(34, 197, 94, 0.28);
-        box-shadow: 0 0 18px rgba(34, 197, 94, 0.08);
+        border: 1px solid rgba(34, 197, 94, 0.30);
+        box-shadow: 0 0 18px rgba(34, 197, 94, 0.10);
     }
 
     .metric-label { font-size: 0.8rem; color: #a8a29e; margin-bottom: 6px; }
@@ -117,13 +153,13 @@ st.markdown("""
         height: 100%;
         background: linear-gradient(90deg, #D97706, #F59E0B, #FBBF24);
         border-radius: 999px;
-        box-shadow: 0 0 10px rgba(245, 158, 11, 0.45);
+        box-shadow: 0 0 12px rgba(245, 158, 11, 0.50);
     }
 
     /* Container box that displays the user's message with highlighted trigger words */
     .highlighted-box {
         background-color: rgba(20, 17, 12, 0.92);
-        border: 1px solid rgba(245, 158, 11, 0.18);
+        border: 1px solid rgba(245, 158, 11, 0.22);
         border-radius: 10px;
         padding: 14px 16px;
         line-height: 1.8;
@@ -134,7 +170,7 @@ st.markdown("""
     .tag-spam {
         background-color: rgba(245, 158, 11, 0.22);
         color: #FBBF24;
-        border: 1px solid rgba(245, 158, 11, 0.35);
+        border: 1px solid rgba(245, 158, 11, 0.40);
         padding: 2px 7px;
         border-radius: 5px;
         font-weight: 600;
