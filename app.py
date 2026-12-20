@@ -702,7 +702,10 @@ with tab4:
     if uploaded_file is not None:
         batch_df = pd.read_csv(uploaded_file)
 
-        # Auto-select the message column (so it doesn't default to 'id')
+        if batch_df.empty:
+            st.warning("The uploaded CSV file is empty.")
+        else:
+            # Auto-select the message column (so it doesn't default to 'id')
             cols = batch_df.columns.tolist()
             default_idx = next(
                 (i for i, c in enumerate(cols) if any(k in c.lower() for k in ("message", "msg", "text", "sms", "email"))),
