@@ -15,12 +15,20 @@ from datetime import datetime    # Gets the current time (HH:MM:SS) for the Sess
 import kagglehub                 # Downloads public datasets directly from Kaggle automatically
 import pandas as pd              # Handles tabular data (like Excel spreadsheets) using DataFrames
 import numpy as np               # Fast numerical operations (used here to sort word importance scores)
-import matplotlib.pyplot as plt  # Creates the horizontal bar charts
+import matplotlib.pyplot as plt  # Creates the horizontal bar charts & confusion matrix
 import streamlit as st           # Turns this Python script into an interactive web app
 
 # --- MACHINE LEARNING TOOLS (from Scikit-learn) ---
 from sklearn.feature_extraction.text import TfidfVectorizer  # Converts text into numbers the AI can understand
 from sklearn.naive_bayes import MultinomialNB                # The classification algorithm (Naive Bayes)
+from sklearn.model_selection import train_test_split         # Splits data into training and testing sets
+from sklearn.metrics import (                                # Evaluation metrics for classification
+    accuracy_score,
+    precision_score,
+    recall_score,
+    f1_score,
+    confusion_matrix
+)
 
 
 # ==============================================================================
@@ -120,7 +128,7 @@ st.markdown("""
         color: #4ade80;
     }
 
-    /* Rounded metric cards for Verdict, Spam %, and Safe % */
+    /* Rounded metric cards for Verdict, Spam %, Safe %, and Evaluation Metrics */
     .metric-card {
         background-color: rgba(20, 17, 12, 0.92);
         border: 1px solid rgba(245, 158, 11, 0.35);
@@ -265,7 +273,7 @@ SAFE_EXAMPLES = [
 
 
 # ==============================================================================
-# 4. MACHINE LEARNING TRAINING FUNCTION
+# 4. MACHINE LEARNING TRAINING & EVALUATION FUNCTION
 # @st.cache_resource tells Streamlit: "Run this ONCE and save the trained model
 # in memory." Without it, the app would re-download data and re-train on every click!
 # ==============================================================================
@@ -286,15 +294,38 @@ def train_model():
     # --- Step C: Combine both datasets and remove duplicate messages ---
     df = pd.concat([df1, df2], ignore_index=True).drop_duplicates(subset="message")
 
-    # --- Step D: Feature Extraction (Text -> Numbers) using TF-IDF ---
+    # --- Step D: Split 80% Train / 20% Test for Real Evaluation Metrics ---
+    X_train, X_test, y_train, y_test = train_test_split(
+        df["message"],
+        df["label_num"],
+        test_size=0.2,
+        random_state=42,
+        stratify=df["label_num"]
+    )
+
     vectorizer = TfidfVectorizer(ngram_range=(1, 2), max_features=5000)
-    X_vec = vectorizer.fit_transform(df["message"])
+    X_train_vec = vectorizer.fit_transform(X_train)
+    X_test_vec = vectorizer.transform(X_test)
 
-    # --- Step E: Train the Multinomial Naive Bayes Classifier ---
+    eval_model = MultinomialNB()
+    eval_model.fit(X_train_vec, y_train)
+    y_pred = eval_model.predict(X_test_vec)
+
+    metrics = {
+        "accuracy": accuracy_score(y_test, y_pred) * 100,
+        "precision": precision_score(y_test, y_pred) * 100,
+        "recall": recall_score(y_test, y_pred) * 100,
+        "f1": f1_score(y_test, y_pred) * 100,
+        "cm": confusion_matrix(y_test, y_pred),
+        "test_size": len(y_test)
+    }
+
+    # --- Step E: Re-train final model on 100% of data for live predictions ---
+    X_full_vec = vectorizer.fit_transform(df["message"])
     model = MultinomialNB()
-    model.fit(X_vec, df["label_num"])
+    model.fit(X_full_vec, df["label_num"])
 
-    return model, vectorizer, len(df)
+    return model, vectorizer, len(df), metrics
 
 
 # ==============================================================================
@@ -335,8 +366,8 @@ def highlight_message(text, spam_set, safe_set):
     return re.sub(r"\b[a-zA-Z0-9']+\b", repl, escaped)
 
 
-# Run (or load from cache) our trained model right when the app starts
-model, vectorizer, total_rows = train_model()
+# Run (or load from cache) our trained model & real metrics right when the app starts
+model, vectorizer, total_rows, metrics = train_model()
 
 
 # ==============================================================================
@@ -361,7 +392,7 @@ with st.sidebar:
 - **Algorithm:** Multinomial Naive Bayes
 - **Features:** TF-IDF (1–2 n-grams, 5,000 max)
 - **Dataset:** Combined SMS + Email ({total_rows:,} unique)
-- **Accuracy:** ~98.3%
+- **Accuracy:** {metrics['accuracy']:.2f}% (test split)
     """)
 
     # --- Interactive Spam Sensitivity Slider ---
@@ -556,9 +587,68 @@ with tab1:
 
 
 # ==============================================================================
-# TAB 2: MODEL INSIGHTS (Bar chart of top 12 clean spam indicator words)
+# TAB 2: MODEL INSIGHTS (Real Metrics, Confusion Matrix, & Clean Top 12 Chart)
 # ==============================================================================
 with tab2:
+    st.subheader(f"Model Evaluation (on {metrics['test_size']:,} unseen test messages)")
+
+    # --- 4 Real Metric Cards (Amber Defense Theme) ---
+    mc1, mc2, mc3, mc4 = st.columns(4)
+    mc1.markdown(
+        f'<div class="metric-card"><div class="metric-label">Accuracy</div>'
+        f'<div class="metric-value" style="color:#FBBF24;">{metrics["accuracy"]:.2f}%</div></div>',
+        unsafe_allow_html=True
+    )
+    mc2.markdown(
+        f'<div class="metric-card"><div class="metric-label">Precision</div>'
+        f'<div class="metric-value">{metrics["precision"]:.2f}%</div></div>',
+        unsafe_allow_html=True
+    )
+    mc3.markdown(
+        f'<div class="metric-card"><div class="metric-label">Recall</div>'
+        f'<div class="metric-value">{metrics["recall"]:.2f}%</div></div>',
+        unsafe_allow_html=True
+    )
+    mc4.markdown(
+        f'<div class="metric-card"><div class="metric-label">F1-Score</div>'
+        f'<div class="metric-value" style="color:#4ade80;">{metrics["f1"]:.2f}%</div></div>',
+        unsafe_allow_html=True
+    )
+
+    st.write("")
+
+    # --- Dark-Themed Confusion Matrix Heatmap ---
+    cm = metrics["cm"]
+    fig_cm, ax_cm = plt.subplots(figsize=(5.5, 3.6))
+    fig_cm.patch.set_facecolor("#0D0B07")
+    ax_cm.set_facecolor("#14110C")
+
+    ax_cm.imshow(cm, cmap="YlOrBr", alpha=0.88)
+    ax_cm.set_xticks([0, 1])
+    ax_cm.set_yticks([0, 1])
+    ax_cm.set_xticklabels(["Predicted Safe", "Predicted Spam"], color="#e7e5e4")
+    ax_cm.set_yticklabels(["Actual Safe", "Actual Spam"], color="#e7e5e4")
+    ax_cm.set_title("Confusion Matrix (Test Set)", color="#FAFAFA", pad=12)
+
+    labels_grid = [["True Neg\n", "False Pos\n"], ["False Neg\n", "True Pos\n"]]
+    for i in range(2):
+        for j in range(2):
+            val = cm[i, j]
+            text_color = "#0D0B07" if val > cm.max() * 0.5 else "#FAFAFA"
+            ax_cm.text(
+                j, i, f"{labels_grid[i][j]}{val:,}",
+                ha="center", va="center",
+                color=text_color, fontsize=11, fontweight="bold"
+            )
+
+    for spine in ax_cm.spines.values():
+        spine.set_color("#3d3119")
+    plt.tight_layout()
+    st.pyplot(fig_cm)
+
+    st.divider()
+
+    # --- Top 12 Clean Spam Indicator Terms ---
     st.subheader("Top Influential Words Learned by the Model")
     feature_names = vectorizer.get_feature_names_out()
     log_diff = model.feature_log_prob_[1] - model.feature_log_prob_[0]
