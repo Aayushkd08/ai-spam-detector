@@ -424,10 +424,11 @@ with st.sidebar:
 st.title(":material/shield: AI Spam Detector")
 st.caption("Analyze any SMS or email to check if it's Spam or Safe (Ham) with trigger-word explainability.")
 
-tab1, tab2, tab3 = st.tabs([
+tab1, tab2, tab3, tab4 = st.tabs([
     ":material/search: Live Analyzer",
     ":material/analytics: Model Insights",
-    ":material/history: Session History"
+    ":material/history: Session History",
+    ":material/upload_file: Batch CSV Scanner"
 ])
 
 
@@ -687,3 +688,82 @@ with tab3:
         st.dataframe(pd.DataFrame(st.session_state.history), use_container_width=True, hide_index=True)
     else:
         st.info("No messages analyzed yet in this session. Test a message in the **Live Analyzer** tab!")
+
+
+# ==============================================================================
+# TAB 4: BATCH CSV SCANNER (Upload CSV -> Bulk Predictions -> Download Results)
+# ==============================================================================
+with tab4:
+    st.subheader("Batch CSV Spam Scanner")
+    st.caption("Upload a `.csv` file with a text column (e.g., `message`) to score multiple messages at once.")
+
+    uploaded_file = st.file_uploader("Choose a CSV file", type=["csv"])
+
+    if uploaded_file is not None:
+        batch_df = pd.read_csv(uploaded_file)
+
+        if batch_df.empty:
+            st.warning("The uploaded CSV file is empty.")
+        else:
+            # Let the user pick which column contains the messages
+            text_col = st.selectbox("Select the message column:", batch_df.columns.tolist())
+
+            if st.button("Scan All Messages", type="primary", use_container_width=True):
+                # Convert values to string safely in case of blank cells
+                texts = batch_df[text_col].fillna("").astype(str)
+
+                # Vectorize & predict in one fast batch
+                batch_vec = vectorizer.transform(texts)
+                probs = model.predict_proba(batch_vec)[:, 1]  # Spam probability (0 to 1)
+                preds = ["SPAM" if p >= spam_threshold else "SAFE" for p in probs]
+
+                result_df = batch_df.copy()
+                result_df["Verdict"] = preds
+                result_df["Spam %"] = (probs * 100).round(1)
+
+                # Summary metrics
+                spam_count = sum(1 for p in preds if p == "SPAM")
+                safe_count = len(preds) - spam_count
+
+                bc1, bc2, bc3 = st.columns(3)
+                bc1.markdown(
+                    f'<div class="metric-card"><div class="metric-label">Total Scanned</div>'
+                    f'<div class="metric-value">{len(preds):,}</div></div>',
+                    unsafe_allow_html=True
+                )
+                bc2.markdown(
+                    f'<div class="metric-card"><div class="metric-label">Spam Detected</div>'
+                    f'<div class="metric-value" style="color:#FBBF24;">{spam_count:,}</div></div>',
+                    unsafe_allow_html=True
+                )
+                bc3.markdown(
+                    f'<div class="metric-card metric-card-safe"><div class="metric-label">Safe Messages</div>'
+                    f'<div class="metric-value" style="color:#4ade80;">{safe_count:,}</div></div>',
+                    unsafe_allow_html=True
+                )
+
+                st.write("")
+
+                # Compact Amber Defense summary bar chart
+                fig_b, ax_b = plt.subplots(figsize=(6, 2.2))
+                fig_b.patch.set_facecolor("#0D0B07")
+                ax_b.set_facecolor("#14110C")
+                ax_b.barh(["SAFE", "SPAM"], [safe_count, spam_count], color=["#4ADE80", "#F59E0B"], alpha=0.92)
+                ax_b.set_title(f"Batch Scan Summary (Threshold: {spam_threshold:.0%})", color="#FAFAFA", fontsize=10)
+                ax_b.tick_params(colors="#e7e5e4")
+                for spine in ax_b.spines.values():
+                    spine.set_color("#3d3119")
+                plt.tight_layout()
+                st.pyplot(fig_b)
+
+                # Show labeled table + Download button
+                st.dataframe(result_df, use_container_width=True, hide_index=True)
+
+                csv_bytes = result_df.to_csv(index=False).encode("utf-8")
+                st.download_button(
+                    label="Download Labeled CSV",
+                    data=csv_bytes,
+                    file_name="spam_scan_results.csv",
+                    mime="text/csv",
+                    use_container_width=True
+                )
