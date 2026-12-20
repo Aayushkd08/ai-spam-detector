@@ -332,6 +332,10 @@ if "msg" not in st.session_state:
     st.session_state.msg = ""       # Stores the text currently inside the input box
 if "history" not in st.session_state:
     st.session_state.history = []   # Stores a list of dictionaries (past checks)
+if "last_result" not in st.session_state:
+    st.session_state.last_result = None  # Keeps the last prediction visible when slider/feedback changes
+if "feedback" not in st.session_state:
+    st.session_state.feedback = {"correct": 0, "wrong": 0}  # Tracks thumbs up/down accuracy votes
 
 
 # ==============================================================================
@@ -345,6 +349,24 @@ with st.sidebar:
 - **Dataset:** Combined SMS + Email ({total_rows:,} unique)
 - **Accuracy:** ~98.3%
     """)
+
+    # --- Interactive Spam Sensitivity Slider ---
+    st.divider()
+    spam_threshold = st.slider(
+        "Spam Threshold",
+        min_value=0.20,
+        max_value=0.90,
+        value=0.50,
+        step=0.05,
+        help="Messages with Spam probability ≥ this value are flagged as SPAM."
+    )
+
+    # --- Live User-Verified Accuracy Counter ---
+    total_fb = st.session_state.feedback["correct"] + st.session_state.feedback["wrong"]
+    if total_fb > 0:
+        acc_pct = (st.session_state.feedback["correct"] / total_fb) * 100
+        st.caption(f"User-verified accuracy: **{acc_pct:.0f}%** ({st.session_state.feedback['correct']}/{total_fb})")
+
     if st.button(":material/delete: Clear Check History", use_container_width=True):
         st.session_state.history = []  # Empty the history list
         st.rerun()                     # Refresh the UI immediately
@@ -366,7 +388,7 @@ tab1, tab2, tab3 = st.tabs([
 
 
 # ==============================================================================
-# TAB 1: LIVE ANALYZER (Input, Prediction, Probability Bar, Word Highlighting)
+# TAB 1: LIVE ANALYZER (Input, Prediction, Threshold, Feedback, Word Chart)
 # ==============================================================================
 with tab1:
     st.caption("Quick Examples:")
@@ -398,87 +420,139 @@ with tab1:
             # 1. Transform user's text into TF-IDF numbers (NEVER call fit_transform here!)
             msg_vec = vectorizer.transform([user_msg])
 
-            # 2. Predict the class (0 = Safe, 1 = Spam)
-            prediction = model.predict(msg_vec)[0]
-
-            # 3. Get exact probabilities [P(Safe), P(Spam)] and convert to percentages
+            # 2. Get exact probabilities [P(Safe), P(Spam)] and convert to percentages
             probs = model.predict_proba(msg_vec)[0]
             ham_prob, spam_prob = probs[0] * 100, probs[1] * 100
-            is_spam = prediction == 1
+            is_spam_now = (spam_prob / 100) >= spam_threshold
 
-            # 4. Log this check at index 0 so the newest check appears at the top of the table
+            # 3. Calculate per-word log-probability difference for explainability
+            #    Positive score (+) => word appears more often in SPAM
+            #    Negative score (-) => word appears more often in SAFE messages
+            feature_names = vectorizer.get_feature_names_out()
+            log_diff = model.feature_log_prob_[1] - model.feature_log_prob_[0]
+            word_scores = {feature_names[idx]: float(log_diff[idx]) for idx in msg_vec.indices}
+
+            # 4. Save result in session state so slider/feedback interactions stay live
+            st.session_state.last_result = {
+                "text": user_msg,
+                "ham_prob": ham_prob,
+                "spam_prob": spam_prob,
+                "word_scores": word_scores,
+                "rated": False
+            }
+
+            # 5. Log this check at index 0 so the newest check appears at the top of the table
             st.session_state.history.insert(0, {
                 "Time": datetime.now().strftime("%H:%M:%S"),
-                "Verdict": "SPAM" if is_spam else "SAFE",
+                "Verdict": "SPAM" if is_spam_now else "SAFE",
                 "Spam %": f"{spam_prob:.1f}%",
                 "Message": user_msg[:65] + ("..." if len(user_msg) > 65 else "")
             })
 
-            st.write("")  # Small vertical spacer
+    # Render the latest result dynamically so the slider & feedback buttons work live
+    if st.session_state.last_result:
+        res = st.session_state.last_result
+        ham_prob = res["ham_prob"]
+        spam_prob = res["spam_prob"]
+        is_spam = (spam_prob / 100) >= spam_threshold
 
-            # --- Verdict Banner ---
-            if is_spam:
-                st.markdown('<div class="verdict-banner verdict-spam">🚨 SPAM DETECTED</div>', unsafe_allow_html=True)
-            else:
-                st.markdown('<div class="verdict-banner verdict-safe">✅ SAFE MESSAGE (HAM)</div>', unsafe_allow_html=True)
+        st.write("")  # Small vertical spacer
 
-            # --- 3 Metric Cards ---
-            card_cls = "metric-card" if is_spam else "metric-card metric-card-safe"
-            v_color = "#FBBF24" if is_spam else "#4ade80"
-            v_text = "🚨 SPAM" if is_spam else "✅ SAFE"
-
-            m1, m2, m3 = st.columns(3)
-            m1.markdown(
-                f'<div class="{card_cls}"><div class="metric-label">Verdict</div>'
-                f'<div class="metric-value" style="color:{v_color};">{v_text}</div></div>',
+        # --- Verdict Banner ---
+        if is_spam:
+            st.markdown(
+                f'<div class="verdict-banner verdict-spam">🚨 SPAM DETECTED (Threshold: {spam_threshold:.0%})</div>',
                 unsafe_allow_html=True
             )
-            m2.markdown(
-                f'<div class="{card_cls}"><div class="metric-label">Spam Probability</div>'
-                f'<div class="metric-value" style="color:{v_color};">{spam_prob:.1f}%</div></div>',
-                unsafe_allow_html=True
-            )
-            m3.markdown(
-                f'<div class="{card_cls}"><div class="metric-label">Safe Probability</div>'
-                f'<div class="metric-value">{ham_prob:.1f}%</div></div>',
+        else:
+            st.markdown(
+                f'<div class="verdict-banner verdict-safe">✅ SAFE MESSAGE (HAM) (Threshold: {spam_threshold:.0%})</div>',
                 unsafe_allow_html=True
             )
 
-            # --- Custom Gradient Probability Bar ---
-            st.markdown(f"""
-                <div class="prob-bar-bg">
-                    <div class="prob-bar-fill" style="width: {spam_prob:.1f}%;"></div>
-                </div>
-                <div style="display:flex; justify-content:space-between; font-size:0.78rem; color:#a8a29e; margin-bottom:14px;">
-                    <span>Safe ({ham_prob:.1f}%)</span>
-                    <span>Spam ({spam_prob:.1f}%)</span>
-                </div>
-            """, unsafe_allow_html=True)
+        # --- 3 Metric Cards ---
+        card_cls = "metric-card" if is_spam else "metric-card metric-card-safe"
+        v_color = "#FBBF24" if is_spam else "#4ade80"
+        v_text = "🚨 SPAM" if is_spam else "✅ SAFE"
 
-            # --- Explainability: Which words caused this decision? ---
-            # Get the list of all 5,000 vocabulary words learned during training
-            feature_names = vectorizer.get_feature_names_out()
-            # Subtract log P(word|Safe) from log P(word|Spam):
-            #   Positive score (+) => word appears more often in SPAM
-            #   Negative score (-) => word appears more often in SAFE messages
-            log_diff = model.feature_log_prob_[1] - model.feature_log_prob_[0]
-            # Collect scores only for words that actually appear in this user's message
-            word_scores = {feature_names[idx]: log_diff[idx] for idx in msg_vec.indices}
+        m1, m2, m3 = st.columns(3)
+        m1.markdown(
+            f'<div class="{card_cls}"><div class="metric-label">Verdict</div>'
+            f'<div class="metric-value" style="color:{v_color};">{v_text}</div></div>',
+            unsafe_allow_html=True
+        )
+        m2.markdown(
+            f'<div class="{card_cls}"><div class="metric-label">Spam Probability</div>'
+            f'<div class="metric-value" style="color:{v_color};">{spam_prob:.1f}%</div></div>',
+            unsafe_allow_html=True
+        )
+        m3.markdown(
+            f'<div class="{card_cls}"><div class="metric-label">Safe Probability</div>'
+            f'<div class="metric-value">{ham_prob:.1f}%</div></div>',
+            unsafe_allow_html=True
+        )
 
-            if word_scores:
-                with st.expander(":material/search: See why the AI made this decision", expanded=True):
-                    # Sort words from most spammy (highest +) to most safe (lowest -)
-                    sorted_words = sorted(word_scores.items(), key=lambda x: x[1], reverse=True)
-                    spam_raw = [w for w, s in sorted_words[:6] if s > 0]
-                    safe_raw = [w for w, s in sorted_words[-6:] if s < 0]
+        # --- Custom Gradient Probability Bar ---
+        st.markdown(f"""
+            <div class="prob-bar-bg">
+                <div class="prob-bar-fill" style="width: {spam_prob:.1f}%;"></div>
+            </div>
+            <div style="display:flex; justify-content:space-between; font-size:0.78rem; color:#a8a29e; margin-bottom:14px;">
+                <span>Safe ({ham_prob:.1f}%)</span>
+                <span>Spam ({spam_prob:.1f}%)</span>
+            </div>
+        """, unsafe_allow_html=True)
 
-                    highlighted = highlight_message(user_msg, set(spam_raw), set(safe_raw))
-                    st.markdown(f'<div class="highlighted-box">{highlighted}</div>', unsafe_allow_html=True)
-                    st.write("")
-                    if spam_raw:
-                        st.markdown(f"🚨 **Spam triggers found:** {', '.join(spam_raw)}")
-                    if safe_raw:
-                        st.markdown(f"✅ **Safe words found:** {', '.join(safe_raw)}")
+        # --- Click-to-Flag Feedback Loop ---
+        fb_col1, fb_col2, fb_col3 = st.columns([1.4, 1, 1])
+        fb_col1.caption("Was this prediction accurate?")
+        if not res["rated"]:
+            if fb_col2.button("👍 Correct", use_container_width=True):
+                st.session_state.feedback["correct"] += 1
+                st.session_state.last_result["rated"] = True
+                st.rerun()
+            if fb_col3.button("👎 Wrong", use_container_width=True):
+                st.session_state.feedback["wrong"] += 1
+                st.session_state.last_result["rated"] = True
+                st.rerun()
+        else:
+            fb_col2.caption("Thanks for the feedback!")
+
+        # --- Explainability: Trigger Words + Per-Message Word-Weight Chart ---
+        word_scores = res["word_scores"]
+        if word_scores:
+            with st.expander(":material/search: See why the AI made this decision", expanded=True):
+                # Sort words from most spammy (highest +) to most safe (lowest -)
+                sorted_words = sorted(word_scores.items(), key=lambda x: x[1], reverse=True)
+                spam_raw = [w for w, s in sorted_words[:6] if s > 0]
+                safe_raw = [w for w, s in sorted_words[-6:] if s < 0]
+
+                highlighted = highlight_message(res["text"], set(spam_raw), set(safe_raw))
+                st.markdown(f'<div class="highlighted-box">{highlighted}</div>', unsafe_allow_html=True)
+                st.write("")
+                if spam_raw:
+                    st.markdown(f"🚨 **Spam triggers found:** {', '.join(spam_raw)}")
+                if safe_raw:
+                    st.markdown(f"✅ **Safe words found:** {', '.join(safe_raw)}")
+
+                # Top 5 most influential words in THIS specific message
+                top_msg_words = sorted(word_scores.items(), key=lambda x: abs(x[1]), reverse=True)[:5]
+                top_msg_words.reverse()
+                labels = [w for w, _ in top_msg_words]
+                vals = [s for _, s in top_msg_words]
+                bar_colors = ["#F59E0B" if v > 0 else "#4ADE80" for v in vals]
+
+                fig_msg, ax_msg = plt.subplots(figsize=(7, 2.4))
+                fig_msg.patch.set_facecolor("#0D0B07")
+                ax_msg.set_facecolor("#14110C")
+                ax_msg.barh(labels, vals, color=bar_colors, alpha=0.92)
+                ax_msg.axvline(0, color="#a8a29e", linewidth=0.8)
+                ax_msg.set_title("Word Impact in This Message (← Safe | Spam →)", color="#FAFAFA", fontsize=10)
+                ax_msg.tick_params(colors="#e7e5e4", labelsize=9)
+                for spine in ax_msg.spines.values():
+                    spine.set_color("#3d3119")
+                plt.tight_layout()
+                st.pyplot(fig_msg)
 
 
 # ==============================================================================
