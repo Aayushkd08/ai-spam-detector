@@ -1,18 +1,27 @@
-import html
-import os
-import re
-import random
-from datetime import datetime
+# ==============================================================================
+# AI SPAM DETECTOR - Streamlit Web App (No Batch CSV Scanner)
+# Tech Stack: Python, Streamlit (UI), Pandas (data), Scikit-learn (ML), Matplotlib (charts)
+# Theme: Amber Defense (with inline SVG neural-network mesh background)
+# ==============================================================================
 
-import kagglehub
-import pandas as pd
-import matplotlib.pyplot as plt
-import streamlit as st
+# --- STANDARD PYTHON LIBRARIES ---
+import html                      # Escapes HTML characters (<, >, &) to prevent XSS/markup breakage
+import os                        # Builds cross-platform file paths for downloaded datasets
+import re                        # Regular expressions for token filtering and word highlighting
+import random                    # Randomly selects verified spam/safe examples
+from datetime import datetime    # Timestamps entries in the Session History table
 
-from sklearn.feature_extraction.text import TfidfVectorizer
-from sklearn.naive_bayes import MultinomialNB
-from sklearn.model_selection import train_test_split
-from sklearn.metrics import (
+# --- THIRD-PARTY LIBRARIES ---
+import kagglehub                 # Downloads public SMS and email spam datasets from Kaggle
+import pandas as pd              # DataFrame loading, deduplication, and history tables
+import matplotlib.pyplot as plt  # Renders word-impact bars, confusion matrix, and indicator charts
+import streamlit as st           # Interactive web app framework
+
+# --- MACHINE LEARNING (Scikit-learn) ---
+from sklearn.feature_extraction.text import TfidfVectorizer  # Converts text into 1-2 n-gram TF-IDF vectors
+from sklearn.naive_bayes import MultinomialNB                # Probabilistic text classifier
+from sklearn.model_selection import train_test_split         # Stratified 80/20 evaluation split
+from sklearn.metrics import (                                # Held-out test metrics
     accuracy_score,
     precision_score,
     recall_score,
@@ -21,6 +30,10 @@ from sklearn.metrics import (
 )
 
 
+# ==============================================================================
+# 1. PAGE CONFIGURATION
+# Must run before any other Streamlit calls.
+# ==============================================================================
 st.set_page_config(
     page_title="AI Spam Detector",
     page_icon=":material/shield:",
@@ -28,9 +41,14 @@ st.set_page_config(
 )
 
 
+# ==============================================================================
+# 2. CUSTOM CSS ("Amber Defense" Theme)
+# Uses radial amber gradients + an inline SVG neural-network mesh background.
+# ==============================================================================
 st.markdown(
     """
 <style>
+    /* Main canvas background and neural mesh pattern */
     .stApp {
         background-color: #0D0B07;
         background-image:
@@ -41,12 +59,14 @@ st.markdown(
         background-attachment: fixed;
     }
 
+    /* Centered reading width */
     .block-container {
         padding-top: 2rem;
         padding-bottom: 2rem;
         max-width: 960px;
     }
 
+    /* Default buttons */
     div.stButton > button {
         background-color: rgba(20, 17, 12, 0.85) !important;
         border: 1px solid rgba(245, 158, 11, 0.28) !important;
@@ -59,6 +79,7 @@ st.markdown(
         box-shadow: 0 0 14px rgba(245, 158, 11, 0.25) !important;
     }
 
+    /* Primary CTA ("Analyze Message") */
     div.stButton > button[kind="primary"] {
         background: linear-gradient(90deg, #D97706, #F59E0B) !important;
         border: none !important;
@@ -67,17 +88,20 @@ st.markdown(
         box-shadow: 0 0 20px rgba(245, 158, 11, 0.35) !important;
     }
 
+    /* Message input box */
     textarea {
         background-color: rgba(20, 17, 12, 0.88) !important;
         border: 1px solid rgba(245, 158, 11, 0.25) !important;
         border-radius: 10px !important;
     }
 
+    /* Sidebar surface */
     section[data-testid="stSidebar"] {
         background-color: rgba(16, 13, 9, 0.96) !important;
         border-right: 1px solid rgba(245, 158, 11, 0.16) !important;
     }
 
+    /* Verdict banners */
     .verdict-banner {
         border-radius: 10px;
         padding: 12px 16px;
@@ -99,6 +123,7 @@ st.markdown(
         color: #4ade80;
     }
 
+    /* Metric & evaluation cards */
     .metric-card {
         background-color: rgba(20, 17, 12, 0.92);
         border: 1px solid rgba(245, 158, 11, 0.35);
@@ -115,6 +140,7 @@ st.markdown(
     .metric-label { font-size: 0.8rem; color: #a8a29e; margin-bottom: 6px; }
     .metric-value { font-size: 1.75rem; font-weight: 700; margin: 0; color: #FAFAFA; }
 
+    /* Probability bar */
     .prob-bar-bg {
         width: 100%;
         height: 10px;
@@ -131,6 +157,7 @@ st.markdown(
         box-shadow: 0 0 12px rgba(245, 158, 11, 0.50);
     }
 
+    /* Highlighted message container and word badges */
     .highlighted-box {
         background-color: rgba(20, 17, 12, 0.92);
         border: 1px solid rgba(245, 158, 11, 0.22);
@@ -163,6 +190,9 @@ st.markdown(
 )
 
 
+# ==============================================================================
+# 3. QUICK-TEST SAMPLE MESSAGES (30 Spam / 30 Safe)
+# ==============================================================================
 SPAM_EXAMPLES = [
     "URGENT! You have won a FREE iPhone. Click here to claim your prize now!",
     "Congratulations! You have been selected for a cash prize of $1000. Reply WIN now.",
@@ -230,20 +260,28 @@ SAFE_EXAMPLES = [
 ]
 
 
+# ==============================================================================
+# 4. MODEL TRAINING & EVALUATION (Cached across reruns)
+# ==============================================================================
 @st.cache_resource
 def train_model():
+    """Downloads SMS + Email datasets, computes held-out metrics, and fits the final model."""
+    # SMS Spam Collection
     p1 = kagglehub.dataset_download("uciml/sms-spam-collection-dataset")
     df1 = pd.read_csv(os.path.join(p1, "spam.csv"), encoding="latin-1")[["v1", "v2"]]
     df1.columns = ["label", "message"]
     df1["label_num"] = df1["label"].map({"ham": 0, "spam": 1})
     df1 = df1[["label_num", "message"]]
 
+    # Spam Mails Dataset
     p2 = kagglehub.dataset_download("venky73/spam-mails-dataset")
     df2 = pd.read_csv(os.path.join(p2, "spam_ham_dataset.csv"))[["label_num", "text"]]
     df2.columns = ["label_num", "message"]
 
+    # Merge and deduplicate messages
     df = pd.concat([df1, df2], ignore_index=True).drop_duplicates(subset="message")
 
+    # Stratified 80/20 split for unbiased evaluation metrics
     X_train, X_test, y_train, y_test = train_test_split(
         df["message"],
         df["label_num"],
@@ -269,6 +307,7 @@ def train_model():
         "test_size": len(y_test),
     }
 
+    # Refit on 100% of deduplicated rows for live inference
     X_full_vec = vectorizer.fit_transform(df["message"])
     model = MultinomialNB()
     model.fit(X_full_vec, df["label_num"])
@@ -276,7 +315,11 @@ def train_model():
     return model, vectorizer, len(df), metrics
 
 
+# ==============================================================================
+# 5. HELPER FUNCTIONS
+# ==============================================================================
 def pick_verified_example(candidates, target_class, min_conf=0.75):
+    """Returns a random candidate meeting the model's minimum confidence threshold."""
     valid = []
     for text in candidates:
         vec = vectorizer.transform([text])
@@ -287,6 +330,7 @@ def pick_verified_example(candidates, target_class, min_conf=0.75):
 
 
 def highlight_message(text, spam_set, safe_set):
+    """Wraps spam and safe indicator tokens in HTML spans after escaping text."""
     escaped = html.escape(text)
 
     def repl(match):
@@ -301,9 +345,13 @@ def highlight_message(text, spam_set, safe_set):
     return re.sub(r"\b[a-zA-Z0-9']+\b", repl, escaped)
 
 
+# Initialize cached model and evaluation metrics
 model, vectorizer, total_rows, metrics = train_model()
 
 
+# ==============================================================================
+# 6. SESSION STATE
+# ==============================================================================
 if "msg" not in st.session_state:
     st.session_state.msg = ""
 if "history" not in st.session_state:
@@ -314,6 +362,9 @@ if "feedback" not in st.session_state:
     st.session_state.feedback = {"correct": 0, "wrong": 0}
 
 
+# ==============================================================================
+# 7. SIDEBAR CONTROLS
+# ==============================================================================
 with st.sidebar:
     st.markdown("### :material/shield: AI Spam Detector")
     st.markdown(
@@ -336,6 +387,7 @@ with st.sidebar:
         key="spam_threshold_slider",
     )
 
+    # User-verified accuracy tracker from thumbs up/down feedback
     total_fb = st.session_state.feedback["correct"] + st.session_state.feedback["wrong"]
     if total_fb > 0:
         acc_pct = (st.session_state.feedback["correct"] / total_fb) * 100
@@ -350,6 +402,9 @@ with st.sidebar:
     st.caption("Built for AI Micro-Project")
 
 
+# ==============================================================================
+# 8. HEADER & TABS (Live Analyzer, Model Insights, Session History)
+# ==============================================================================
 st.title(":material/shield: AI Spam Detector")
 st.caption("Analyze any SMS or email to check if it's Spam or Safe (Ham) with trigger-word explainability.")
 
@@ -362,6 +417,9 @@ tab1, tab2, tab3 = st.tabs(
 )
 
 
+# ==============================================================================
+# TAB 1: LIVE ANALYZER
+# ==============================================================================
 with tab1:
     st.caption("Quick Examples:")
     c1, c2, c3, c4 = st.columns([1.2, 1.2, 1.3, 0.9])
@@ -386,6 +444,7 @@ with tab1:
         if not user_msg.strip():
             st.warning("Please enter a message first.")
         else:
+            # Predict probabilities and compute per-token log-probability differences
             msg_vec = vectorizer.transform([user_msg])
             probs = model.predict_proba(msg_vec)[0]
             ham_prob, spam_prob = probs[0] * 100, probs[1] * 100
@@ -421,6 +480,7 @@ with tab1:
 
         st.write("")
 
+        # Verdict banner
         if is_spam:
             st.markdown(
                 f'<div class="verdict-banner verdict-spam">🚨 SPAM DETECTED (Threshold: {spam_threshold:.0%})</div>',
@@ -432,6 +492,7 @@ with tab1:
                 unsafe_allow_html=True,
             )
 
+        # KPI cards
         card_cls = "metric-card" if is_spam else "metric-card metric-card-safe"
         v_color = "#FBBF24" if is_spam else "#4ade80"
         v_text = "🚨 SPAM" if is_spam else "✅ SAFE"
@@ -453,6 +514,7 @@ with tab1:
             unsafe_allow_html=True,
         )
 
+        # Probability bar
         st.markdown(
             f"""
             <div class="prob-bar-bg">
@@ -466,6 +528,7 @@ with tab1:
             unsafe_allow_html=True,
         )
 
+        # Feedback controls
         fb_col1, fb_col2, fb_col3 = st.columns([1.4, 1, 1])
         fb_col1.caption("Was this prediction accurate?")
         if not res["rated"]:
@@ -480,6 +543,7 @@ with tab1:
         else:
             fb_col2.caption("Thanks for the feedback!")
 
+        # Token highlights and local word-impact chart
         word_scores = res["word_scores"]
         if word_scores:
             with st.expander(":material/search: See why the AI made this decision", expanded=True):
@@ -515,6 +579,9 @@ with tab1:
                 plt.close(fig_msg)
 
 
+# ==============================================================================
+# TAB 2: MODEL INSIGHTS
+# ==============================================================================
 with tab2:
     st.subheader(f"Model Evaluation (on {metrics['test_size']:,} unseen test messages)")
 
@@ -542,6 +609,7 @@ with tab2:
 
     st.write("")
 
+    # Confusion matrix heatmap
     cm = metrics["cm"]
     fig_cm, ax_cm = plt.subplots(figsize=(5.5, 3.6))
     fig_cm.patch.set_facecolor("#0D0B07")
@@ -578,6 +646,7 @@ with tab2:
 
     st.divider()
 
+    # Global top spam indicator terms (filtered for clean alphabetic tokens)
     st.subheader("Top Influential Words Learned by the Model")
     feature_names = vectorizer.get_feature_names_out()
     log_diff = model.feature_log_prob_[1] - model.feature_log_prob_[0]
@@ -606,6 +675,9 @@ with tab2:
     plt.close(fig)
 
 
+# ==============================================================================
+# TAB 3: SESSION HISTORY
+# ==============================================================================
 with tab3:
     if st.session_state.history:
         st.dataframe(pd.DataFrame(st.session_state.history), use_container_width=True, hide_index=True)
