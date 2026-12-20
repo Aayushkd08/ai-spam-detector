@@ -702,11 +702,13 @@ with tab4:
     if uploaded_file is not None:
         batch_df = pd.read_csv(uploaded_file)
 
-        if batch_df.empty:
-            st.warning("The uploaded CSV file is empty.")
-        else:
-            # Let the user pick which column contains the messages
-            text_col = st.selectbox("Select the message column:", batch_df.columns.tolist())
+        # Auto-select the message column (so it doesn't default to 'id')
+            cols = batch_df.columns.tolist()
+            default_idx = next(
+                (i for i, c in enumerate(cols) if any(k in c.lower() for k in ("message", "msg", "text", "sms", "email"))),
+                0
+            )
+            text_col = st.selectbox("Select the message column:", cols, index=default_idx)
 
             if st.button("Scan All Messages", type="primary", use_container_width=True):
                 # Convert values to string safely in case of blank cells
