@@ -1,6 +1,1 @@
-streamlit
-pandas
-numpy
-matplotlib
-scikit-learn
-kagglehub
+streamlit>=1.32.0
