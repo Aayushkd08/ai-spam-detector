@@ -1,97 +1,44 @@
-import builtins
-from unittest.mock import patch
+"""Streamlit website. Run: streamlit run app.py"""
 import streamlit as st
 
-st.set_page_config(
-    page_title="Email Spam Detector",
-    page_icon="🛡️",
-    layout="centered",
-)
+from detector import check_email, spam_counts, normal_counts
+from ui.components import load_css, verdict, word_table
 
-# Import spam_detector.py WITHOUT modifying a single character of it.
-# Patching builtins.input prevents the top-level CLI prompt in spam_detector.py from blocking Streamlit.
-@st.cache_resource
-def load_detector():
-    with patch.object(builtins, "input", return_value=""):
-        import spam_detector
-    return spam_detector
+SAMPLES = {
+    "Try a spam email": "Urgent! Your bank account is suspended. Click the link to verify your password now.",
+    "Try a normal email": "Hi team, the project meeting is shifted to Thursday. Please check the report.",
+}
 
-detector = load_detector()
+st.set_page_config(page_title="Spam Detector", page_icon="✉️")
+st.markdown(load_css(), unsafe_allow_html=True)
+st.markdown('<div class="stripe"></div>', unsafe_allow_html=True)
+st.title("Is this email spam?")
+st.write("Paste the text below. A Naive Bayes model compares its words with sample spam and normal emails.")
 
-st.markdown(
-    """
-    <style>
-        .stApp {
-            background-color: #0D0B07;
-            color: #FAFAFA;
-        }
-        .verdict-box {
-            border-radius: 12px;
-            padding: 16px 20px;
-            margin: 12px 0;
-            font-weight: 700;
-            font-size: 1.4rem;
-            text-align: center;
-        }
-        .verdict-spam {
-            background-color: rgba(245, 158, 11, 0.14);
-            border: 1px solid rgba(245, 158, 11, 0.45);
-            color: #FBBF24;
-        }
-        .verdict-safe {
-            background-color: rgba(34, 197, 94, 0.14);
-            border: 1px solid rgba(34, 197, 94, 0.40);
-            color: #4ade80;
-        }
-        .verdict-unsure {
-            background-color: rgba(148, 163, 184, 0.14);
-            border: 1px solid rgba(148, 163, 184, 0.40);
-            color: #cbd5e1;
-        }
-    </style>
-    """,
-    unsafe_allow_html=True,
-)
 
-st.title("🛡️ Email Spam Detector")
-st.caption("Pure Python Naive Bayes Classifier — Streamlit Web Interface")
+def use_sample(text):
+    st.session_state.email = text
 
-user_email = st.text_area(
-    "Enter or paste the email text:",
-    height=140,
-    placeholder="Type or paste an email message here...",
-)
 
-if st.button("Check Email", type="primary", use_container_width=True):
-    cleaned_input = user_email.strip()
-    if not cleaned_input:
-        st.warning("No text entered. Please enter an email message to test.")
+for column, (name, text) in zip(st.columns(len(SAMPLES)), SAMPLES.items()):
+    column.button(name, on_click=use_sample, args=(text,), use_container_width=True)
+
+email = st.text_area("Email text", key="email", height=160, placeholder="Paste or type an email here")
+
+if st.button("Check email", type="primary", use_container_width=True):
+    if not email.strip():
+        st.warning("Enter some email text first, then press Check email.")
     else:
-        result, spam_pct, normal_pct, found_words = detector.check_email(cleaned_input)
-
-        if result == "SPAM":
-            st.markdown('<div class="verdict-box verdict-spam">🚨 SPAM</div>', unsafe_allow_html=True)
-        elif result == "NOT SPAM":
-            st.markdown('<div class="verdict-box verdict-safe">✅ NOT SPAM</div>', unsafe_allow_html=True)
-        else:
-            st.markdown(f'<div class="verdict-box verdict-unsure">ℹ️ {result}</div>', unsafe_allow_html=True)
-
-        col1, col2 = st.columns(2)
-        col1.metric("Spam Chance", f"{spam_pct:.1f}%")
-        col2.metric("Not Spam Chance", f"{normal_pct:.1f}%")
-
-        st.progress(min(max(spam_pct / 100.0, 0.0), 1.0))
-
+        label, spam_pct, normal_pct, found_words = check_email(email.strip())
+        st.markdown(verdict(label, spam_pct, normal_pct), unsafe_allow_html=True)
         if found_words:
-            st.subheader("Words Used (Spam vs Normal Count)")
-            rows = [
-                {
-                    "Word": w,
-                    "Spam Count": detector.spam_counts.get(w, 0),
-                    "Normal Count": detector.normal_counts.get(w, 0),
-                }
-                for w in sorted(set(found_words))
-            ]
-            st.dataframe(rows, use_container_width=True, hide_index=True)
-        else:
-            st.info("No familiar words from the training list were found in this message.")
+            st.subheader("Words the model used")
+            st.markdown(word_table(found_words, spam_counts, normal_counts), unsafe_allow_html=True)
+
+with st.expander("How it works"):
+    st.markdown(
+        "1. The text is lowercased, symbols are removed and filler words are skipped.\n"
+        "2. The model counts how often each word appears in spam and in normal emails.\n"
+        "3. Naive Bayes multiplies the word probabilities (adding 1 to avoid zeros).\n"
+        "4. The higher score wins. Words never seen in training are ignored."
+    )
