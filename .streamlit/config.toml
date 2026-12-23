@@ -1,7 +1,0 @@
-[theme]
-base = "dark"
-primaryColor = "#F59E0B"
-backgroundColor = "#0D0B07"
-secondaryBackgroundColor = "#14110C"
-textColor = "#FAFAFA"
-baseRadius = "medium"
